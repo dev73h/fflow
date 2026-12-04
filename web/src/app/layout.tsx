@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { AppHeader } from "@/components/app-header";
 
 export const metadata: Metadata = {
   title: "fflow",
@@ -16,6 +17,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="pt-BR" className="dark">
       <body className={`bg-[#111111] font-sans text-neutral-100 antialiased`}>
+        <AppHeader />
         {children}
       </body>
     </html>

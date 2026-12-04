@@ -1,23 +1,26 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { Dashboard } from "@/components/dashboard";
 import { supabaseAdmin } from "@/lib/server/supabase";
-import type { Job } from "@/lib/types";
+import { ProjectsList } from "@/components/projects-list";
+import type { Profile } from "@/lib/types";
 
-async function DashboardWithData() {
+async function Data() {
   await connection();
-  const { data } = await supabaseAdmin
-    .from("jobs")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(20);
-  return <Dashboard initialJobs={(data as Job[]) ?? []} />;
+  const [{ data: projects }, { data: profiles }] = await Promise.all([
+    supabaseAdmin
+      .from("projects")
+      .select("id, profile_id, topic, status, progress, error, created_at, updated_at")
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabaseAdmin.from("channel_profiles").select("*").order("name"),
+  ]);
+  return <ProjectsList initial={projects ?? []} profiles={(profiles as Profile[]) ?? []} />;
 }
 
 export default function Home() {
   return (
     <Suspense fallback={<p className="p-6 text-sm text-neutral-400">Carregando…</p>}>
-      <DashboardWithData />
+      <Data />
     </Suspense>
   );
 }
