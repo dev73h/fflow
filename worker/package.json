@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/worker.mjs --bundle --platform=node --target=node18 --format=esm --minify --outfile=dist/worker.mjs",
+    "build": "esbuild src/worker.mjs --bundle --platform=node --target=node22 --external:playwright --format=esm --minify --outfile=dist/worker.mjs",
     "dev": "node --env-file=.env src/worker.mjs"
   },
   "dependencies": { "aws4fetch": "^1.0.20" },
