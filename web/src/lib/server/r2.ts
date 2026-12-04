@@ -1,0 +1,19 @@
+import "server-only";
+import { AwsClient } from "aws4fetch";
+
+const r2 = new AwsClient({
+  accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+  secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+  service: "s3",
+  region: "auto",
+});
+
+/** Link temporário (1h) pra assistir um arquivo do R2 sem deixar o bucket público. */
+export async function presignedGetUrl(key: string, expiresSec = 3600): Promise<string> {
+  const url = new URL(
+    `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${process.env.R2_BUCKET}/${key}`,
+  );
+  url.searchParams.set("X-Amz-Expires", String(expiresSec));
+  const signed = await r2.sign(url.toString(), { method: "GET", aws: { signQuery: true } });
+  return signed.url;
+}
