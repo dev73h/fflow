@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, CircleAlert, Clapperboard, Loader2, Power, PowerOff, Server } from "lucide-react";
+import { Ban, CheckCircle2, CircleAlert, Clapperboard, Loader2, Power, PowerOff, Server, X } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import type { Job, JobStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,10 @@ const JOB_LABEL: Record<JobStatus, { text: string; tone: "neutral" | "info" | "w
   uploading: { text: "Enviando", tone: "info" },
   done: { text: "Pronto", tone: "ok" },
   error: { text: "Erro", tone: "bad" },
+  canceled: { text: "Cancelado", tone: "neutral" },
 };
+
+const ACTIVE: JobStatus[] = ["queued", "rendering", "uploading"];
 
 const WORKER_LABEL: Record<string, string> = {
   offline: "worker parado",
@@ -48,6 +51,7 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
   const [worker, setWorker] = useState<string>("offline");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [canceling, setCanceling] = useState<string | null>(null);
 
   const refreshVm = useCallback(async () => {
     try {
@@ -107,6 +111,23 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
     }
   }
 
+  async function cancelJob(id: string) {
+    setCanceling(id);
+    try {
+      const r = await fetch(`/api/jobs/${id}/cancel`, { method: "POST" });
+      const data = await r.json();
+      if (r.ok) setJobs((prev) => prev.map((j) => (j.id === id ? data : j)));
+      else setMsg(data.error ?? "Não deu pra cancelar");
+    } finally {
+      setCanceling(null);
+    }
+  }
+
+  async function cancelAll() {
+    for (const j of jobs.filter((j) => ACTIVE.includes(j.status))) await cancelJob(j.id);
+  }
+
+  const activeCount = jobs.filter((j) => ACTIVE.includes(j.status)).length;
   const vmInfo = VM_LABEL[vm] ?? VM_LABEL.unknown;
 
   return (
@@ -137,7 +158,14 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
       {msg && <p className="text-center text-sm text-slate-300">{msg}</p>}
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-slate-400">Jobs</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-400">Jobs</h2>
+          {activeCount > 1 && (
+            <Button variant="outline" className="h-8 px-3 text-xs" onClick={cancelAll} disabled={!!canceling}>
+              <Ban /> Cancelar todos ({activeCount})
+            </Button>
+          )}
+        </div>
         {jobs.length === 0 && <p className="text-sm text-slate-500">Nenhum job ainda.</p>}
         {jobs.map((job) => {
           const s = JOB_LABEL[job.status];
@@ -152,12 +180,25 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
                     <CheckCircle2 />
                   ) : job.status === "error" ? (
                     <CircleAlert />
+                  ) : job.status === "canceled" ? (
+                    <Ban />
                   ) : (
                     <Loader2 className="animate-spin" />
                   )}
                   {s.text}
                 </Badge>
               </div>
+              {ACTIVE.includes(job.status) && (
+                <Button
+                  variant="outline"
+                  className="h-9 self-start px-3 text-xs"
+                  onClick={() => cancelJob(job.id)}
+                  disabled={canceling === job.id}
+                >
+                  {canceling === job.id ? <Loader2 className="animate-spin" /> : <X />}
+                  Cancelar
+                </Button>
+              )}
               {(wait !== null || work !== null) && (
                 <p className="text-xs text-slate-400">
                   {wait !== null && <>Espera (inclui ligar VM): {wait}s</>}
