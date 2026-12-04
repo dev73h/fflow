@@ -16,7 +16,7 @@ async function DashboardWithData() {
 
 export default function Home() {
   return (
-    <Suspense fallback={<p className="p-6 text-sm text-slate-400">Carregando…</p>}>
+    <Suspense fallback={<p className="p-6 text-sm text-neutral-400">Carregando…</p>}>
       <DashboardWithData />
     </Suspense>
   );
