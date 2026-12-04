@@ -17,3 +17,10 @@ export async function presignedGetUrl(key: string, expiresSec = 3600): Promise<s
   const signed = await r2.sign(url.toString(), { method: "GET", aws: { signQuery: true } });
   return signed.url;
 }
+
+/** Apaga um arquivo do R2 (ignora se já não existir). */
+export async function deleteObject(key: string): Promise<void> {
+  const url = `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${process.env.R2_BUCKET}/${key}`;
+  const res = await r2.fetch(url, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error(`R2 DELETE ${key}: ${res.status}`);
+}
