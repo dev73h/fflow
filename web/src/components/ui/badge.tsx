@@ -6,10 +6,10 @@ const badgeVariants = cva(
   {
     variants: {
       tone: {
-        neutral: "bg-slate-800 text-slate-300",
-        info: "bg-sky-500/15 text-sky-300",
+        neutral: "bg-neutral-800 text-neutral-300",
+        info: "bg-lime-500/15 text-lime-300",
         warn: "bg-amber-500/15 text-amber-300",
-        ok: "bg-emerald-500/15 text-emerald-300",
+        ok: "bg-lime-500/20 text-lime-400",
         bad: "bg-rose-500/15 text-rose-300",
       },
     },
