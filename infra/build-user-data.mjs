@@ -36,6 +36,8 @@ Wants=network-online.target
 [Service]
 WorkingDirectory=/opt/worker
 EnvironmentFile=/opt/worker/.env
+# Atualiza o worker a partir do GitHub a cada boot (se falhar, segue com a versão atual)
+ExecStartPre=-/bin/sh -c 'curl -fsSL --max-time 20 -o /opt/worker/worker.mjs.new https://raw.githubusercontent.com/dev73h/fflow/main/worker/dist/worker.mjs && node --check /opt/worker/worker.mjs.new && mv /opt/worker/worker.mjs.new /opt/worker/worker.mjs'
 ExecStart=/usr/bin/node /opt/worker/worker.mjs
 Restart=on-failure
 RestartSec=15
