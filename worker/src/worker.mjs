@@ -2,7 +2,11 @@
 // sobe no Cloudflare R2 e desliga a VM depois de IDLE_MINUTES sem trabalho.
 import { spawn } from "node:child_process";
 import { readFile, writeFile, rm } from "node:fs/promises";
+import { webcrypto } from "node:crypto";
 import { AwsClient } from "aws4fetch";
+
+// Node 18 (Ubuntu 24.04) não expõe o WebCrypto global que o aws4fetch usa para assinar
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const env = process.env;
 const required = [
@@ -80,7 +84,8 @@ async function sb(path, { method = "GET", body } = {}) {
 const now = () => new Date().toISOString();
 const setWorker = (status) =>
   sb("worker_state?id=eq.1", { method: "PATCH", body: { status, last_seen: now(), updated_at: now() } });
-const updateJob = (id, fields) => sb(`jobs?id=eq.${id}`, { method: "PATCH", body: fields });
+// nunca sobrescreve um job que foi cancelado pelo painel
+const updateJob = (id, fields) => sb(`jobs?id=eq.${id}&status=neq.canceled`, { method: "PATCH", body: fields });
 const claimJob = async () => (await sb("rpc/claim_next_job", { method: "POST", body: {} }))?.[0] ?? null;
 
 function run(cmd, args) {
