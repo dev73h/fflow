@@ -1,4 +1,4 @@
-export type JobStatus = "queued" | "rendering" | "uploading" | "done" | "error";
+export type JobStatus = "queued" | "rendering" | "uploading" | "done" | "error" | "canceled";
 
 export type Job = {
   id: string;
