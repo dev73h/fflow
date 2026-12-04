@@ -20,11 +20,18 @@ const VM_LABEL: Record<string, { text: string; tone: "neutral" | "info" | "warn"
 
 const JOB_LABEL: Record<JobStatus, { text: string; tone: "neutral" | "info" | "warn" | "ok" | "bad" }> = {
   queued: { text: "Na fila", tone: "neutral" },
-  rendering: { text: "Renderizando", tone: "info" },
+  rendering: { text: "Rodando", tone: "info" },
   uploading: { text: "Enviando", tone: "info" },
   done: { text: "Pronto", tone: "ok" },
   error: { text: "Erro", tone: "bad" },
   canceled: { text: "Cancelado", tone: "neutral" },
+};
+
+const KIND_LABEL: Record<string, string> = {
+  test: "teste",
+  research: "pesquisa",
+  collect: "coleta",
+  suggest: "pautas",
 };
 
 const ACTIVE: JobStatus[] = ["queued", "rendering", "uploading"];
@@ -155,13 +162,11 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
   const vmInfo = VM_LABEL[vm] ?? VM_LABEL.unknown;
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pb-10 pt-6">
-      <header className="flex items-center gap-2">
-        <Clapperboard className="size-6 text-[#84CC16]" />
-        <h1 className="text-xl font-extrabold tracking-tight">
-          f<span className="text-[#84CC16]">flow</span>
-        </h1>
-      </header>
+    <main className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pb-10 pt-5">
+      <div>
+        <h1 className="text-xl font-bold">Sistema</h1>
+        <p className="text-sm text-neutral-400">VM, fila de tarefas e vídeo de teste.</p>
+      </div>
 
       <Card className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -217,7 +222,7 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
           return (
             <Card key={job.id} className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-neutral-400">#{job.id.slice(0, 8)} · {time(job.created_at)}</span>
+                <span className="font-mono text-xs text-neutral-400">{KIND_LABEL[job.kind] ?? job.kind} · #{job.id.slice(0, 6)} · {time(job.created_at)}</span>
                 <Badge tone={s.tone}>
                   {job.status === "done" ? (
                     <CheckCircle2 />
@@ -264,7 +269,7 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
                 </p>
               )}
               {job.error && <p className="break-words text-xs text-rose-300">{job.error}</p>}
-              {job.status === "done" && (
+              {job.status === "done" && job.output_key && (
                 <video
                   src={`/api/jobs/${job.id}/video`}
                   controls
