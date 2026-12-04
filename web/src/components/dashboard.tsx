@@ -157,16 +157,18 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pb-10 pt-6">
       <header className="flex items-center gap-2">
-        <Clapperboard className="size-6 text-sky-400" />
-        <h1 className="text-lg font-bold">Painel de vídeos</h1>
+        <Clapperboard className="size-6 text-[#84CC16]" />
+        <h1 className="text-xl font-extrabold tracking-tight">
+          f<span className="text-[#84CC16]">flow</span>
+        </h1>
       </header>
 
       <Card className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Server className="size-5 text-slate-400" />
+          <Server className="size-5 text-neutral-400" />
           <div>
             <p className="text-sm font-semibold">VM de render</p>
-            <p className="text-xs text-slate-400">{WORKER_LABEL[worker] ?? worker}</p>
+            <p className="text-xs text-neutral-400">{WORKER_LABEL[worker] ?? worker}</p>
           </div>
         </div>
         <Badge tone={vmInfo.tone}>
@@ -179,11 +181,11 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
         {busy ? <Loader2 className="animate-spin" /> : <Clapperboard />}
         Criar vídeo de teste
       </Button>
-      {msg && <p className="text-center text-sm text-slate-300">{msg}</p>}
+      {msg && <p className="text-center text-sm text-neutral-300">{msg}</p>}
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-400">Jobs</h2>
+          <h2 className="text-sm font-semibold text-neutral-400">Jobs</h2>
           <div className="flex gap-2">
             {activeCount > 1 && (
               <Button variant="outline" className="h-8 px-3 text-xs" onClick={cancelAll} disabled={!!canceling}>
@@ -207,7 +209,7 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
               ))}
           </div>
         </div>
-        {jobs.length === 0 && <p className="text-sm text-slate-500">Nenhum job ainda.</p>}
+        {jobs.length === 0 && <p className="text-sm text-neutral-500">Nenhum job ainda.</p>}
         {jobs.map((job) => {
           const s = JOB_LABEL[job.status];
           const wait = secs(job.created_at, job.started_at);
@@ -215,7 +217,7 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
           return (
             <Card key={job.id} className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-slate-400">#{job.id.slice(0, 8)} · {time(job.created_at)}</span>
+                <span className="font-mono text-xs text-neutral-400">#{job.id.slice(0, 8)} · {time(job.created_at)}</span>
                 <Badge tone={s.tone}>
                   {job.status === "done" ? (
                     <CheckCircle2 />
@@ -256,7 +258,7 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
                 </Button>
               )}
               {(wait !== null || work !== null) && (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-neutral-400">
                   {wait !== null && <>Espera (inclui ligar VM): {wait}s</>}
                   {work !== null && <> · Render + envio: {work}s</>}
                 </p>
