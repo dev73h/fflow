@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Ban, CheckCircle2, CircleAlert, Clapperboard, Loader2, Power, PowerOff, Server, X } from "lucide-react";
+import { Ban, CheckCircle2, CircleAlert, Clapperboard, Loader2, Power, PowerOff, Server, Trash2, X } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import type { Job, JobStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,8 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [canceling, setCanceling] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   const refreshVm = useCallback(async () => {
     try {
@@ -79,6 +81,11 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
     const ch = supabaseBrowser
       .channel("painel")
       .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, (p) => {
+        if (p.eventType === "DELETE") {
+          const oldId = (p.old as { id?: string }).id;
+          setJobs((prev) => prev.filter((j) => j.id !== oldId));
+          return;
+        }
         const row = p.new as Job;
         setJobs((prev) => {
           const rest = prev.filter((j) => j.id !== row.id);
@@ -127,6 +134,23 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
     for (const j of jobs.filter((j) => ACTIVE.includes(j.status))) await cancelJob(j.id);
   }
 
+  async function deleteJob(id: string) {
+    setDeleting(id);
+    try {
+      const r = await fetch(`/api/jobs/${id}`, { method: "DELETE" });
+      if (r.ok) setJobs((prev) => prev.filter((j) => j.id !== id));
+      else setMsg((await r.json()).error ?? "Não deu pra apagar");
+    } finally {
+      setDeleting(null);
+      setConfirming(null);
+    }
+  }
+
+  async function deleteFinished() {
+    for (const j of jobs.filter((j) => !ACTIVE.includes(j.status))) await deleteJob(j.id);
+  }
+
+  const finishedCount = jobs.filter((j) => !ACTIVE.includes(j.status)).length;
   const activeCount = jobs.filter((j) => ACTIVE.includes(j.status)).length;
   const vmInfo = VM_LABEL[vm] ?? VM_LABEL.unknown;
 
@@ -160,11 +184,28 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-400">Jobs</h2>
-          {activeCount > 1 && (
-            <Button variant="outline" className="h-8 px-3 text-xs" onClick={cancelAll} disabled={!!canceling}>
-              <Ban /> Cancelar todos ({activeCount})
-            </Button>
-          )}
+          <div className="flex gap-2">
+            {activeCount > 1 && (
+              <Button variant="outline" className="h-8 px-3 text-xs" onClick={cancelAll} disabled={!!canceling}>
+                <Ban /> Cancelar todos ({activeCount})
+              </Button>
+            )}
+            {finishedCount > 1 &&
+              (confirming === "__all__" ? (
+                <Button
+                  variant="outline"
+                  className="h-8 border-rose-500/60 px-3 text-xs text-rose-300"
+                  onClick={deleteFinished}
+                  disabled={!!deleting}
+                >
+                  {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />} Confirmar ({finishedCount})
+                </Button>
+              ) : (
+                <Button variant="outline" className="h-8 px-3 text-xs" onClick={() => setConfirming("__all__")}>
+                  <Trash2 /> Limpar finalizados
+                </Button>
+              ))}
+          </div>
         </div>
         {jobs.length === 0 && <p className="text-sm text-slate-500">Nenhum job ainda.</p>}
         {jobs.map((job) => {
@@ -188,6 +229,21 @@ export function Dashboard({ initialJobs }: { initialJobs: Job[] }) {
                   {s.text}
                 </Badge>
               </div>
+              {!ACTIVE.includes(job.status) && (
+                <Button
+                  variant="outline"
+                  className={
+                    confirming === job.id
+                      ? "h-9 self-start border-rose-500/60 px-3 text-xs text-rose-300"
+                      : "h-9 self-start px-3 text-xs"
+                  }
+                  onClick={() => (confirming === job.id ? deleteJob(job.id) : setConfirming(job.id))}
+                  disabled={deleting === job.id}
+                >
+                  {deleting === job.id ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                  {confirming === job.id ? "Toque de novo pra apagar" : "Apagar"}
+                </Button>
+              )}
               {ACTIVE.includes(job.status) && (
                 <Button
                   variant="outline"
