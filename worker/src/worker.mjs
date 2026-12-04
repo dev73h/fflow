@@ -105,12 +105,12 @@ async function renderTest(job) {
   await writeFile(txt, `Gerado na VM\n${stamp}`);
   const vf = [
     `drawtext=fontfile=${FONT}:text='TESTE OK':fontcolor=white:fontsize=110:x=(w-text_w)/2:y=h*0.30`,
-    `drawtext=fontfile=${FONT}:textfile=${txt}:fontcolor=0xcbd5e1:fontsize=54:line_spacing=18:x=(w-text_w)/2:y=h*0.45`,
-    `drawtext=fontfile=${FONT}:text='%{eif\\:10-t\\:d}':fontcolor=0x38bdf8:fontsize=220:x=(w-text_w)/2:y=h*0.62`,
+    `drawtext=fontfile=${FONT}:textfile=${txt}:fontcolor=0xd4d4d4:fontsize=54:line_spacing=18:x=(w-text_w)/2:y=h*0.45`,
+    `drawtext=fontfile=${FONT}:text='%{eif\\:10-t\\:d}':fontcolor=0x84CC16:fontsize=220:x=(w-text_w)/2:y=h*0.62`,
   ].join(",");
   await run("ffmpeg", [
     "-y",
-    "-f", "lavfi", "-i", "color=c=0x0f172a:s=1080x1920:d=10:r=30",
+    "-f", "lavfi", "-i", "color=c=0x111111:s=1080x1920:d=10:r=30",
     "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
     "-vf", vf,
     "-t", "10",
