@@ -7,7 +7,7 @@ create table if not exists public.jobs (
   id uuid primary key default gen_random_uuid(),
   kind text not null default 'test',
   status text not null default 'queued'
-    check (status in ('queued', 'rendering', 'uploading', 'done', 'error')),
+    check (status in ('queued', 'rendering', 'uploading', 'done', 'error', 'canceled')),
   payload jsonb not null default '{}'::jsonb,
   output_key text,
   error text,
