@@ -17,7 +17,9 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "cancele o job antes de apagar" }, { status: 409 });
   }
   try {
-    if (job.output_key) await deleteObject(job.output_key);
+    // apaga pelo caminho padrão também: um job cancelado no meio do envio pode ter subido o arquivo sem output_key
+    const keys = new Set([`jobs/${id}.mp4`, ...(job.output_key ? [job.output_key] : [])]);
+    for (const key of keys) await deleteObject(key);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }
