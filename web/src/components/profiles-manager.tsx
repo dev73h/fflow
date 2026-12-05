@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ContentType, Profile } from "@/lib/types";
@@ -12,6 +13,7 @@ import { Input, Label, Select, Textarea } from "@/components/ui/field";
 
 type Form = {
   name: string;
+  description: string;
   content_type: ContentType;
   niche: string;
   tone: string;
@@ -25,6 +27,7 @@ type Form = {
 
 const EMPTY: Form = {
   name: "",
+  description: "",
   content_type: "explicativo",
   niche: "",
   tone: "",
@@ -37,12 +40,21 @@ const EMPTY: Form = {
 };
 
 const toForm = (p: Profile): Form => ({
-  ...p,
+  name: p.name,
+  description: p.description ?? "",
+  content_type: p.content_type,
+  niche: p.niche,
+  tone: p.tone,
+  target_minutes: p.target_minutes,
+  rules: p.rules,
+  use_youtube: p.use_youtube,
+  writer_model: p.writer_model,
   preferred_sources: p.preferred_sources.join("\n"),
   blocked_sources: p.blocked_sources.join("\n"),
 });
 
 export function ProfilesManager({ initial }: { initial: Profile[] }) {
+  const router = useRouter();
   const [profiles, setProfiles] = useState(initial);
   const [editing, setEditing] = useState<string | "new" | null>(initial.length ? null : "new");
   const [form, setForm] = useState<Form>(EMPTY);
@@ -65,7 +77,8 @@ export function ProfilesManager({ initial }: { initial: Profile[] }) {
     try {
       if (editing === "new") {
         const p = await api<Profile>("/api/profiles", { method: "POST", json: form });
-        setProfiles((prev) => [...prev, p].sort((a, b) => a.name.localeCompare(b.name)));
+        router.push(`/canais/${p.id}`);
+        return;
       } else {
         const p = await api<Profile>(`/api/profiles/${editing}`, { method: "PATCH", json: form });
         setProfiles((prev) => prev.map((x) => (x.id === p.id ? p : x)));
@@ -104,9 +117,22 @@ export function ProfilesManager({ initial }: { initial: Profile[] }) {
       {editing !== null && (
         <Card className="space-y-4">
           <p className="text-sm font-semibold">{editing === "new" ? "Novo canal" : "Editar canal"}</p>
+          {editing === "new" && (
+            <p className="text-xs text-neutral-500">
+              Depois de salvar, você sobe de 3 a 5 vídeos de inspiração e o sistema estuda frame a frame para montar a biblioteca do canal.
+            </p>
+          )}
           <label className="block">
             <Label>Nome</Label>
             <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="Ex.: Mundo em 10 Minutos" />
+          </label>
+          <label className="block">
+            <Label hint="o que você quer desse canal">Descrição</Label>
+            <Textarea
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+              placeholder="Ex.: vídeos de 8–12 min explicando conflitos internacionais com mapas animados, tom sério e didático, para quem não acompanha notícias"
+            />
           </label>
           <label className="block">
             <Label>Tipo de conteúdo</Label>
@@ -211,11 +237,28 @@ export function ProfilesManager({ initial }: { initial: Profile[] }) {
             </div>
           </div>
           {confirmDel === p.id && <p className="text-xs text-rose-300">Toque de novo pra apagar</p>}
-          <Link href={`/novo?canal=${p.id}`} className="inline-block text-sm font-semibold text-[#84CC16]">
-            + Novo vídeo neste canal
-          </Link>
+          <StudyBadge p={p} />
+          <div className="flex gap-4">
+            <Link href={`/canais/${p.id}`} className="inline-block text-sm font-semibold text-[#84CC16]">
+              Abrir canal e biblioteca
+            </Link>
+            <Link href={`/novo?canal=${p.id}`} className="inline-block text-sm text-neutral-400">
+              + Novo vídeo
+            </Link>
+          </div>
         </Card>
       ))}
     </main>
   );
+}
+
+function StudyBadge({ p }: { p: Profile }) {
+  const map = {
+    sem_estudo: ["Sem biblioteca — suba os vídeos de inspiração", "text-amber-300"],
+    estudando: [p.study_progress ?? "Estudando…", "text-lime-300"],
+    pronto: ["Biblioteca pronta", "text-[#84CC16]"],
+    erro: [p.study_error ?? "Erro no estudo", "text-rose-300"],
+  } as const;
+  const [text, cls] = map[p.study_status] ?? map.sem_estudo;
+  return <p className={`line-clamp-1 text-xs ${cls}`}>{text}</p>;
 }

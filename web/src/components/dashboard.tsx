@@ -32,6 +32,7 @@ const KIND_LABEL: Record<string, string> = {
   research: "pesquisa",
   collect: "coleta",
   suggest: "pautas",
+  study: "estudo",
 };
 
 const ACTIVE: JobStatus[] = ["queued", "rendering", "uploading"];

@@ -496,10 +496,14 @@ function AssetsView({ assets, collecting }: { assets: Asset[]; collecting: boole
                         <span
                           className={cn(
                             "rounded px-1.5 py-0.5 text-[10px]",
-                            a.license === "livre" ? "bg-lime-500/15 text-lime-300" : "bg-amber-500/15 text-amber-300",
+                            a.license === "livre"
+                              ? "bg-lime-500/15 text-lime-300"
+                              : a.meta?.verificar_direitos
+                                ? "bg-rose-500/15 text-rose-300"
+                                : "bg-amber-500/15 text-amber-300",
                           )}
                         >
-                          {a.license === "livre" ? "uso livre" : "editorial · com crédito"}
+                          {a.license === "livre" ? "uso livre" : a.meta?.verificar_direitos ? "Google · verificar direitos" : "editorial · com crédito"}
                         </span>
                       )}
                     </div>
