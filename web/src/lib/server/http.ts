@@ -32,6 +32,8 @@ export function profileFields(b: Record<string, unknown>, partial = false) {
     if (!TYPES.includes(String(b.content_type))) throw new Error("tipo de conteúdo inválido");
     out.content_type = b.content_type;
   }
+  if (has("description")) out.description = String(b.description).slice(0, 4000);
+  if (has("skill_md")) out.skill_md = String(b.skill_md).slice(0, 60000);
   if (has("niche")) out.niche = String(b.niche).slice(0, 300);
   if (has("tone")) out.tone = String(b.tone).slice(0, 500);
   if (has("rules")) out.rules = String(b.rules).slice(0, 4000);

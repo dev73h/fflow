@@ -3,7 +3,7 @@ import { supabaseAdmin } from "./supabase";
 import { ensureVmRunning } from "./aws";
 
 /** Coloca um job na fila e liga a VM do worker. A VM falhar não desfaz o job (ele roda quando ela ligar). */
-export async function createJob(kind: "test" | "research" | "collect" | "suggest", payload: Record<string, unknown>) {
+export async function createJob(kind: "test" | "research" | "collect" | "suggest" | "study", payload: Record<string, unknown>) {
   const { data: job, error } = await supabaseAdmin.from("jobs").insert({ kind, payload }).select().single();
   if (error) throw new Error(error.message);
   let vmError: string | null = null;
