@@ -11,12 +11,13 @@ const envText = readFileSync(join(root, "infra/worker.config"), "utf8")
   .join("\n");
 const WORKER_URL = "https://raw.githubusercontent.com/dev73h/fflow/main/worker/dist/worker.mjs";
 const maxUptime = Number(process.env.MAX_UPTIME_MIN || 120) * 60;
+const hardMax = Number(process.env.HARD_MAX_HOURS || 10) * 3600;
 
 const script = `#!/bin/bash
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl ffmpeg fonts-dejavu-core fonts-noto-color-emoji
+apt-get install -y ca-certificates curl ffmpeg fonts-dejavu-core fonts-noto-color-emoji python3-opencv python3-numpy
 
 # Node 22 (NodeSource) — substitui o Node 18 do Ubuntu se existir
 if ! node -v 2>/dev/null | grep -q '^v22'; then
@@ -62,8 +63,11 @@ RestartSec=15
 WantedBy=multi-user.target
 UNIT
 
-# Trava de segurança: desliga a VM se ficar ligada mais de ${maxUptime / 60} min, aconteça o que acontecer
-echo '*/5 * * * * root [ $(cut -d. -f1 /proc/uptime) -gt ${maxUptime} ] && /sbin/shutdown -h now' > /etc/cron.d/max-uptime
+# Trava de segurança: desliga a VM se ficar ligada mais de ${maxUptime / 60} min sem trabalho em andamento
+# (o worker carimba /opt/worker/busy a cada minuto enquanto processa). Limite absoluto: ${hardMax / 3600} h.
+cat > /etc/cron.d/max-uptime <<'CRON'
+*/5 * * * * root up=$(cut -d. -f1 /proc/uptime); if [ $up -gt ${hardMax} ] || { [ $up -gt ${maxUptime} ] && ! find /opt/worker/busy -mmin -10 2>/dev/null | grep -q .; }; then /sbin/shutdown -h now; fi
+CRON
 
 systemctl daemon-reload
 systemctl enable --now video-worker

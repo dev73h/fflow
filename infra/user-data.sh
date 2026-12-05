@@ -2,7 +2,7 @@
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl ffmpeg fonts-dejavu-core fonts-noto-color-emoji
+apt-get install -y ca-certificates curl ffmpeg fonts-dejavu-core fonts-noto-color-emoji python3-opencv python3-numpy
 
 # Node 22 (NodeSource) — substitui o Node 18 do Ubuntu se existir
 if ! node -v 2>/dev/null | grep -q '^v22'; then
@@ -53,8 +53,11 @@ RestartSec=15
 WantedBy=multi-user.target
 UNIT
 
-# Trava de segurança: desliga a VM se ficar ligada mais de 120 min, aconteça o que acontecer
-echo '*/5 * * * * root [ $(cut -d. -f1 /proc/uptime) -gt 7200 ] && /sbin/shutdown -h now' > /etc/cron.d/max-uptime
+# Trava de segurança: desliga a VM se ficar ligada mais de 120 min sem trabalho em andamento
+# (o worker carimba /opt/worker/busy a cada minuto enquanto processa). Limite absoluto: 10 h.
+cat > /etc/cron.d/max-uptime <<'CRON'
+*/5 * * * * root up=$(cut -d. -f1 /proc/uptime); if [ $up -gt 36000 ] || { [ $up -gt 7200 ] && ! find /opt/worker/busy -mmin -10 2>/dev/null | grep -q .; }; then /sbin/shutdown -h now; fi
+CRON
 
 systemctl daemon-reload
 systemctl enable --now video-worker
