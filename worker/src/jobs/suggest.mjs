@@ -12,9 +12,9 @@ export async function suggestJob(job) {
   const subject = profile.niche || profile.name;
 
   const articles = [];
-  for (const q of [`${subject} notícias`, `${subject} latest news`]) {
+  for (const [q, lang] of [[`${subject} notícias`, "pt"], [`${subject} news`, "en"]]) {
     try {
-      const { results } = await webSearch(q, { news: true, days: t.news ? 3 : 14, maxResults: 8 });
+      const { results } = await webSearch(q, { news: true, days: t.news ? 3 : 14, maxResults: 8, lang, read: false });
       articles.push(...results);
     } catch (e) {
       log("sugestão busca:", e.message);
@@ -23,7 +23,7 @@ export async function suggestJob(job) {
   let videos = [];
   if (profile.use_youtube) {
     try {
-      videos = (await youtubeSearch(subject, { recentDays: 7, order: "viewCount", maxDurationMin: 90 })).slice(0, 10);
+      videos = (await youtubeSearch(subject, { recentDays: 7, maxDurationMin: 90 })).slice(0, 10);
     } catch (e) {
       log("sugestão youtube:", e.message);
     }

@@ -6,14 +6,17 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { env, getOne, patch, sb, log, isCanceled, Canceled, r2Put, r2Download } from "../lib/core.mjs";
-import { geminiJson, geminiUpload, geminiDeleteFile } from "../lib/llm.mjs";
+import { visionJson, part, askJson, VISION_MODEL } from "../lib/llm.mjs";
+import { run } from "../lib/run.mjs";
 import { visualChunkPrompt, scriptPrompt, synthesisPrompt } from "../study/prompts.mjs";
 import MEASURE_PY from "../study/measure.py";
 
-const MAX_CHUNK_FRAMES = Number(env.STUDY_CHUNK_FRAMES || 600); // ~155k tokens por trecho em resolução padrão
-const MAX_FPS = Number(env.STUDY_MAX_FPS || 60);
+// Cada trecho vira um vídeo "esticado": cada frame original dura 1 segundo. Como o Gemini amostra
+// 1 frame por segundo, ele recebe TODOS os frames do trecho (funciona pelo OpenRouter, sem parâmetro de fps).
+const MAX_CHUNK_FRAMES = Number(env.STUDY_CHUNK_FRAMES || 300); // ~77k tokens por trecho
 const CONCURRENCY = Number(env.STUDY_CONCURRENCY || 3);
-const STUDY_MODEL = () => env.GEMINI_STUDY_MODEL || env.GEMINI_MODEL || "gemini-flash-latest";
+const STUDY_MODEL = () => env.OPENROUTER_MODEL_STUDY || VISION_MODEL();
+const SYNTH_MODEL = () => env.OPENROUTER_MODEL_SYNTH || env.OPENROUTER_MODEL_STUDY || VISION_MODEL();
 
 const median = (a) => {
   if (!a.length) return 0;
@@ -70,12 +73,12 @@ export function buildChunks(shots, fps) {
       for (let f = 0; f < s.frames; f += MAX_CHUNK_FRAMES) {
         const a = s.start_s + f / fps;
         const b = s.start_s + Math.min(s.frames, f + MAX_CHUNK_FRAMES) / fps;
-        chunks.push({ start_s: a, end_s: b, frames: Math.min(MAX_CHUNK_FRAMES, s.frames - f), shots: [s] });
+        chunks.push({ start_s: a, end_s: b, start_frame: s.start_frame + f, frames: Math.min(MAX_CHUNK_FRAMES, s.frames - f), shots: [s] });
       }
       continue;
     }
     if (cur && cur.frames + s.frames > MAX_CHUNK_FRAMES) flush();
-    cur ??= { start_s: s.start_s, end_s: s.start_s, frames: 0, shots: [] };
+    cur ??= { start_s: s.start_s, end_s: s.start_s, start_frame: s.start_frame, frames: 0, shots: [] };
     cur.shots.push(s);
     cur.frames += s.frames;
     cur.end_s = s.start_s + s.dur_s;
@@ -106,7 +109,6 @@ async function analyzeVideo(job, profile, video, scriptPath, setProgress) {
   await rm(dir, { recursive: true, force: true });
   await mkdir(`${dir}/thumbs`, { recursive: true });
   const src = `${dir}/source.mp4`;
-  let geminiFile;
   try {
     await setProgress("baixando o vídeo");
     await r2Download(video.r2_key, src);
@@ -136,72 +138,63 @@ async function analyzeVideo(job, profile, video, scriptPath, setProgress) {
       progress: `${metrics.frames} frames medidos, ${metrics.shots.length} planos`,
     });
 
-    // 2. Gemini vê todos os frames, trecho a trecho
-    await setProgress("enviando o vídeo para o Gemini");
-    geminiFile = await geminiUpload(src, "video/mp4", `fflow-${video.id}`);
+    // 2. Gemini vê todos os frames, trecho a trecho (vídeo esticado: 1 frame original = 1 segundo)
     const chunks = buildChunks(metrics.shots, metrics.fps);
-    let fps = Math.min(MAX_FPS, Math.round(metrics.fps));
     let done = 0;
     let tokens = 0;
-    const callChunk = async (c) => {
-      for (;;) {
-        try {
-          const { json, usage } = await geminiJson(
-            [
-              {
-                fileData: { fileUri: geminiFile.uri, mimeType: geminiFile.mimeType },
-                videoMetadata: { startOffset: `${c.start_s.toFixed(3)}s`, endOffset: `${c.end_s.toFixed(3)}s`, fps },
-              },
-              { text: visualChunkPrompt(profile, c.shots, fps) },
-            ],
-            { model: STUDY_MODEL(), label: "Gemini visual", tries: 3 },
-          );
-          tokens += usage.totalTokenCount ?? 0;
-          return json;
-        } catch (e) {
-          // se a API não aceitar a taxa cheia, reduz e registra (fica visível na biblioteca)
-          if (/fps|frame rate|sampling/i.test(e.message) && fps > 10) {
-            fps = fps > 30 ? 30 : fps > 24 ? 24 : 10;
-            log("reduzindo fps para", fps, e.message.slice(0, 120));
-            continue;
-          }
-          throw e;
-        }
-      }
-    };
-    const results = await pool(chunks, CONCURRENCY, async (c) => {
+    const results = await pool(chunks, CONCURRENCY, async (c, idx) => {
       if (await isCanceled(job.id)) throw new Canceled();
-      const r = await callChunk(c).catch((e) => {
+      const clip = `${dir}/chunk-${idx}.mp4`;
+      try {
+        await run("ffmpeg", [
+          "-y", "-ss", (c.start_frame / metrics.fps).toFixed(4), "-i", src,
+          "-frames:v", String(c.frames), "-an",
+          "-vf", "scale=-2:'min(480,ih)',setpts=N/TB", "-r", "1",
+          "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", clip,
+        ]);
+        const b64 = (await readFile(clip)).toString("base64");
+        const json = await visionJson(
+          [part.text(visualChunkPrompt(profile, c, metrics.fps)), part.video(`data:video/mp4;base64,${b64}`)],
+          { model: STUDY_MODEL(), label: "Gemini visual" },
+        );
+        tokens += json.__usage?.prompt_tokens ?? 0;
+        return json;
+      } catch (e) {
         if (e instanceof Canceled) throw e;
         log("trecho falhou:", c.start_s, e.message.slice(0, 200));
         return { planos: [], erro: e.message.slice(0, 200) };
-      });
-      done++;
-      await setProgress(`Gemini vendo frame a frame: trecho ${done}/${chunks.length}`).catch(() => {});
-      return r;
+      } finally {
+        await rm(clip, { force: true });
+        done++;
+        await setProgress(`Gemini vendo frame a frame: trecho ${done}/${chunks.length}`).catch(() => {});
+      }
     });
     const planos = mergeVisual(results);
     const falhas = results.filter((r) => r.erro).length;
-    const visual = { fps_usado: fps, fps_original: metrics.fps, trechos: chunks.length, trechos_com_falha: falhas, tokens, planos };
+    const visual = { todos_os_frames: true, fps_original: metrics.fps, trechos: chunks.length, trechos_com_falha: falhas, tokens, modelo: STUDY_MODEL(), planos };
     if (planos.length === 0) throw new Error(`o Gemini não conseguiu analisar os frames (${results.find((r) => r.erro)?.erro ?? "?"})`);
     await patch("inspiration_videos", video.id, { visual });
 
-    // 3. roteiro + retenção (vídeo inteiro, com áudio)
+    // 3. roteiro + retenção: pelo link do YouTube (vídeo inteiro com áudio) ou pelo áudio do MP4
     await setProgress("destrinchando o roteiro e as técnicas de retenção");
-    const { json: script } = await geminiJson(
-      [{ fileData: { fileUri: geminiFile.uri, mimeType: geminiFile.mimeType } }, { text: scriptPrompt(profile) }],
-      { model: STUDY_MODEL(), mediaResolution: "MEDIA_RESOLUTION_LOW", label: "Gemini roteiro", tries: 3 },
-    );
+    let media;
+    if (video.youtube_url) media = part.video(video.youtube_url);
+    else {
+      const mp3 = `${dir}/audio.mp3`;
+      const rate = metrics.duration_s > 2400 ? "16k" : "32k";
+      await run("ffmpeg", ["-y", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-b:a", rate, mp3]);
+      media = part.audio((await readFile(mp3)).toString("base64"), "mp3");
+    }
+    const script = await visionJson([part.text(scriptPrompt(profile)), media], { model: STUDY_MODEL(), label: "Gemini roteiro" });
     await patch("inspiration_videos", video.id, {
       script,
       title: video.title || script.titulo_percebido || null,
       status: "pronto",
       error: null,
-      progress: `${metrics.frames} frames · ${metrics.shots.length} planos · Gemini a ${fps} fps${falhas ? ` (${falhas} trechos falharam)` : ""}`,
+      progress: `${metrics.frames} frames · ${metrics.shots.length} planos · todos os frames vistos pelo Gemini${falhas ? ` (${falhas} trechos falharam)` : ""}`,
     });
     return { ...video, metrics, visual, script };
   } finally {
-    if (geminiFile) await geminiDeleteFile(geminiFile.name);
     await rm(dir, { recursive: true, force: true });
   }
 }
@@ -312,10 +305,12 @@ export async function studyJob(job) {
 
     await setProfile({ study_status: "estudando", study_progress: "Montando a biblioteca e a skill do canal" });
     const stats = computeStats(analyzed);
-    const { json: lib } = await geminiJson(
-      [{ text: (({ system, user }) => `${system}\n\n${user}`)(synthesisPrompt(profile, stats, sampleVisuals(analyzed), analyzed.map((v) => v.script))) }],
-      { model: STUDY_MODEL(), label: "Gemini síntese", temperature: 0.4 },
-    );
+    const lib = await askJson({
+      ...synthesisPrompt(profile, stats, sampleVisuals(analyzed), analyzed.map((v) => v.script)),
+      model: SYNTH_MODEL(),
+      label: "síntese da biblioteca",
+      temperature: 0.4,
+    });
     const { skill_md, ...library } = lib;
     library.estatisticas = stats;
     library.gerado_em = new Date().toISOString();

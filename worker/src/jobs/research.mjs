@@ -40,12 +40,13 @@ export async function researchJob(job) {
       const found = new Map();
       for (const q of ytQueries) {
         try {
-          for (const v of await youtubeSearch(q, { recentDays: t.news ? 30 : undefined })) found.set(v.id, v);
+          const yq = typeof q === "string" ? { q } : q;
+          for (const v of await youtubeSearch(yq.q, { recentDays: t.news ? 30 : undefined, lang: yq.lang })) if (!found.has(v.id)) found.set(v.id, v);
         } catch (e) {
           log("youtube busca:", e.message);
         }
       }
-      const top = [...found.values()].sort((a, b) => b.views - a.views).slice(0, 3);
+      const top = [...found.values()].sort((a, b) => (b.views ?? 0) - (a.views ?? 0) || a.rank - b.rank).slice(0, 3);
       for (const [i, v] of top.entries()) {
         await step(`Assistindo vídeo ${i + 1}/${top.length}: ${v.title.slice(0, 60)}`);
         try {
