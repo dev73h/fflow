@@ -108,7 +108,8 @@ Crie as buscas:
     }
 - "youtube": 2 buscas para encontrar os vídeos mais relevantes sobre o tema no YouTube (em português e inglês).
 
-JSON: {"web": [{"q": "..."}], "youtube": ["..."]}`,
+Para cada busca, "lang" é o idioma da busca (pt, en, es, fr, de, it...).
+JSON: {"web": [{"q": "...", "lang": "pt"}], "youtube": [{"q": "...", "lang": "pt"}]}`,
   };
 }
 
@@ -137,7 +138,7 @@ export function dossierPrompt(profile, topic, articles, videos, feedback) {
   const vids = videos
     .map(
       (v, i) =>
-        `[V${i + 1}] "${v.title}" — canal ${v.channel}, ${v.views.toLocaleString("pt-BR")} views\nURL: ${v.url}\nAnálise: ${JSON.stringify(v.analysis)}\nComentários mais relevantes: ${v.comments
+        `[V${i + 1}] "${v.title}" — canal ${v.channel}${v.views ? `, ${v.views.toLocaleString("pt-BR")} views` : ""}\nURL: ${v.url}\nAnálise: ${JSON.stringify(v.analysis)}\nComentários mais relevantes: ${v.comments
           .slice(0, 12)
           .map((c) => c.text)
           .join(" | ")}`,
@@ -228,8 +229,8 @@ export function suggestPrompt(profile, articles, videos, recentTopics) {
 O QUE ESTÁ EM ALTA NA WEB:
 ${articles.map((a) => `- ${a.title} (${a.outlet}) ${a.url}`).join("\n") || "(nada)"}
 
-VÍDEOS EM ALTA NO YOUTUBE (últimos dias):
-${videos.map((v) => `- "${v.title}" — ${v.channel}, ${v.views.toLocaleString("pt-BR")} views ${v.url}`).join("\n") || "(nada)"}
+VÍDEOS RECENTES NO YOUTUBE SOBRE O NICHO:
+${videos.map((v) => `- "${v.title}" — ${v.channel}${v.views ? `, ${v.views.toLocaleString("pt-BR")} views` : ""} ${v.url}`).join("\n") || "(nada)"}
 
 Temas que o canal já fez recentemente (não repita): ${recentTopics.join("; ") || "(nenhum)"}
 

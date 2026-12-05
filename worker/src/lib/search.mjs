@@ -1,5 +1,7 @@
-// Fontes: busca na web (Tavily) e no YouTube (YouTube Data API v3).
+// Fontes: busca no Google (Serper) para matérias e vídeos do YouTube; o texto das matérias
+// é lido direto da página (e, se a página bloquear, pelo leitor do Serper).
 import { env, log } from "./core.mjs";
+import { serperCall } from "./serper.mjs";
 
 export const domainOf = (url) => {
   try {
@@ -17,36 +19,88 @@ const matchesDomain = (url, list) => {
   });
 };
 
-/** Busca na web com conteúdo completo das páginas (1 crédito Tavily por busca). */
-export async function webSearch(query, { news = false, days = 7, maxResults = 5 } = {}) {
-  const res = await fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.TAVILY_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      query,
-      search_depth: "basic",
-      topic: news ? "news" : "general",
-      ...(news ? { days } : {}),
-      max_results: maxResults,
-      include_raw_content: true,
-      include_images: true,
-      include_answer: false,
+const LANG = {
+  pt: { gl: "br", hl: "pt-br" },
+  en: { gl: "us", hl: "en" },
+  es: { gl: "es", hl: "es" },
+  fr: { gl: "fr", hl: "fr" },
+  de: { gl: "de", hl: "de" },
+  it: { gl: "it", hl: "it" },
+};
+const loc = (lang) => LANG[String(lang || "pt").slice(0, 2)] ?? { hl: String(lang).slice(0, 2) };
+
+const BROWSER_UA =
+  "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+const decode = (s) =>
+  s
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+
+/** Extrai o texto principal de uma página de notícia (parágrafos do <article>, ou da página toda). */
+export function extractText(html) {
+  let h = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<(nav|header|footer|aside|form|figure|noscript)[\s\S]*?<\/\1>/gi, " ");
+  const art = h.match(/<article[\s\S]*?<\/article>/i)?.[0];
+  if (art && art.length > 1500) h = art;
+  const paras = [...h.matchAll(/<(p|h2|h3|li)[^>]*>([\s\S]*?)<\/\1>/gi)]
+    .map((m) => decode(m[2].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim())
+    .filter((t) => t.length > 40);
+  return paras.join("\n");
+}
+
+async function readPage(url) {
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": BROWSER_UA, "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8" },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.ok && (res.headers.get("content-type") ?? "").includes("html")) {
+      const text = extractText((await res.text()).slice(0, 2_000_000));
+      if (text.length >= 600) return text;
+    }
+  } catch {
+    /* tenta o leitor do Serper */
+  }
+  try {
+    const data = await serperCall("", { url }, "scrape.serper.dev");
+    return String(data.text ?? data.markdown ?? "");
+  } catch (e) {
+    log("não consegui ler", url, e.message.slice(0, 120));
+    return "";
+  }
+}
+
+/** Busca no Google (notícias ou web) e lê o texto das páginas. */
+export async function webSearch(query, { news = false, days = 7, maxResults = 6, lang = "pt", read = true } = {}) {
+  const body = { q: query, num: maxResults, ...loc(lang) };
+  if (news && days) body.tbs = days <= 1 ? "qdr:d" : days <= 7 ? "qdr:w" : days <= 31 ? "qdr:m" : "qdr:y";
+  const data = await serperCall(news ? "news" : "search", body);
+  const items = (news ? data.news : data.organic) ?? [];
+  const results = await Promise.all(
+    items.slice(0, maxResults).map(async (r, i) => {
+      const url = r.link;
+      const content = read ? await readPage(url) : "";
+      return {
+        url,
+        title: r.title,
+        outlet: r.source || domainOf(url),
+        published_at: r.date ?? null,
+        snippet: r.snippet ?? "",
+        content: (content || r.snippet || "").slice(0, 7000),
+        score: 1 - i / 20,
+        image: r.imageUrl ?? null,
+      };
     }),
-  });
-  if (!res.ok) throw new Error(`Tavily: ${res.status} ${(await res.text()).slice(0, 200)}`);
-  const data = await res.json();
-  return {
-    results: (data.results ?? []).map((r) => ({
-      url: r.url,
-      title: r.title,
-      outlet: domainOf(r.url),
-      published_at: r.published_date ?? null,
-      snippet: r.content ?? "",
-      content: (r.raw_content || r.content || "").slice(0, 7000),
-      score: r.score ?? 0,
-    })),
-    images: data.images ?? [],
-  };
+  );
+  return { results, images: results.map((r) => r.image).filter(Boolean) };
 }
 
 /** Roda várias buscas, junta, tira duplicados e aplica fontes preferidas/bloqueadas do perfil. */
@@ -55,9 +109,10 @@ export async function gatherArticles(queries, profile, { news, limit = 12 }) {
   const all = [];
   const images = [];
   for (const q of queries) {
+    const query = q.q ?? q;
     try {
-      const { results, images: imgs } = await webSearch(q.q ?? q, { news });
-      images.push(...imgs.map((u) => (typeof u === "string" ? u : u.url)).filter(Boolean));
+      const { results, images: imgs } = await webSearch(query, { news, lang: q.lang });
+      images.push(...imgs);
       for (const r of results) {
         if (seen.has(r.url) || matchesDomain(r.url, profile.blocked_sources ?? [])) continue;
         if (!r.content || r.content.length < 400) continue;
@@ -65,7 +120,7 @@ export async function gatherArticles(queries, profile, { news, limit = 12 }) {
         all.push({ ...r, preferred: matchesDomain(r.url, profile.preferred_sources ?? []) });
       }
     } catch (e) {
-      log("busca falhou:", q.q ?? q, e.message);
+      log("busca falhou:", query, e.message);
     }
   }
   // preferidas primeiro, depois relevância; no máximo 3 matérias do mesmo veículo
@@ -75,57 +130,42 @@ export async function gatherArticles(queries, profile, { news, limit = 12 }) {
   return { articles: picked, images: [...new Set(images)].slice(0, 30) };
 }
 
-const isoDuration = (d = "") => {
-  const m = d.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-  return m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0;
+const durS = (d = "") => {
+  const p = String(d).split(":").map(Number);
+  if (p.some(Number.isNaN)) return 0;
+  return p.reduce((acc, n) => acc * 60 + n, 0);
 };
 
-/** Vídeos mais relevantes do tema (com views e duração). Custa ~100 unidades da cota diária de 10.000. */
-export async function youtubeSearch(query, { recentDays, maxDurationMin = 45, order = "relevance", lang = "pt" } = {}) {
-  const params = new URLSearchParams({
-    part: "snippet",
-    type: "video",
-    q: query,
-    maxResults: "10",
-    order,
-    relevanceLanguage: lang,
-    key: env.GEMINI_API_KEY,
-  });
-  if (recentDays) params.set("publishedAfter", new Date(Date.now() - recentDays * 86400e3).toISOString());
-  const s = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`);
-  if (!s.ok) throw new Error(`YouTube search: ${s.status} ${(await s.text()).slice(0, 200)}`);
-  const items = (await s.json()).items ?? [];
-  const ids = items.map((i) => i.id.videoId).filter(Boolean);
-  if (!ids.length) return [];
-  const v = await fetch(
-    `https://www.googleapis.com/youtube/v3/videos?part=statistics,contentDetails,snippet&id=${ids.join(",")}&key=${env.GEMINI_API_KEY}`,
-  );
-  if (!v.ok) throw new Error(`YouTube videos: ${v.status}`);
-  return ((await v.json()).items ?? [])
-    .map((it) => ({
-      id: it.id,
-      url: `https://www.youtube.com/watch?v=${it.id}`,
-      title: it.snippet.title,
-      channel: it.snippet.channelTitle,
-      published_at: it.snippet.publishedAt,
-      views: Number(it.statistics?.viewCount ?? 0),
-      duration_s: isoDuration(it.contentDetails?.duration),
-    }))
-    .filter((x) => x.duration_s >= 60 && x.duration_s <= maxDurationMin * 60);
+/** Vídeos do YouTube sobre o tema (Google Vídeos via Serper). */
+export async function youtubeSearch(query, { recentDays, maxDurationMin = 45, lang = "pt" } = {}) {
+  const body = { q: `${query} site:youtube.com`, num: 10, ...loc(lang) };
+  if (recentDays) body.tbs = recentDays <= 7 ? "qdr:w" : recentDays <= 31 ? "qdr:m" : "qdr:y";
+  const data = await serperCall("videos", body);
+  return (data.videos ?? [])
+    .filter((v) => /youtube\.com\/watch|youtu\.be\//.test(v.link ?? ""))
+    .map((v, i) => {
+      const id = v.link.match(/[?&]v=([\w-]{11})/)?.[1] ?? v.link.match(/youtu\.be\/([\w-]{11})/)?.[1];
+      return {
+        id,
+        url: `https://www.youtube.com/watch?v=${id}`,
+        title: v.title,
+        channel: v.channel || v.source || "YouTube",
+        published_at: v.date ?? null,
+        views: null,
+        rank: i,
+        duration_s: durS(v.duration),
+      };
+    })
+    .filter((x) => x.id && (!x.duration_s || (x.duration_s >= 60 && x.duration_s <= maxDurationMin * 60)));
 }
 
-/** Comentários mais relevantes (mostram o que o público pensa e pergunta). */
+/** Comentários do vídeo — só se houver chave da YouTube Data API (opcional). */
 export async function youtubeComments(videoId, max = 20) {
-  const params = new URLSearchParams({
-    part: "snippet",
-    videoId,
-    maxResults: String(max),
-    order: "relevance",
-    textFormat: "plainText",
-    key: env.GEMINI_API_KEY,
-  });
-  const r = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?${params}`);
-  if (!r.ok) return [];
+  const key = env.YOUTUBE_API_KEY || env.GEMINI_API_KEY;
+  if (!key) return [];
+  const params = new URLSearchParams({ part: "snippet", videoId, maxResults: String(max), order: "relevance", textFormat: "plainText", key });
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/commentThreads?${params}`).catch(() => null);
+  if (!r?.ok) return [];
   return ((await r.json()).items ?? []).map((c) => ({
     text: c.snippet.topLevelComment.snippet.textDisplay.slice(0, 300),
     likes: c.snippet.topLevelComment.snippet.likeCount,

@@ -19,14 +19,14 @@ export const serperEnabled = () => pool().length > 0;
 
 const tail = (k) => `…${k.slice(-4)}`;
 
-async function call(endpoint, body) {
+export async function serperCall(endpoint, body, host = "google.serper.dev") {
   const all = pool();
   if (!all.length) throw new Error("nenhuma chave do Serper configurada");
   for (let tries = 0; tries < all.length; tries++) {
     const i = next++ % all.length;
     const key = all[i];
     if (dead.has(key)) continue;
-    const res = await fetch(`https://google.serper.dev/${endpoint}`, {
+    const res = await fetch(`https://${host}/${endpoint}`, {
       method: "POST",
       headers: { "X-API-KEY": key, "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -51,7 +51,7 @@ async function call(endpoint, body) {
 
 /** Busca no Google Imagens. Devolve as melhores imagens grandes. */
 export async function googleImages(q, { num = 10, gl = "br", hl = "pt-br", minWidth = 800 } = {}) {
-  const data = await call("images", { q, num, gl, hl });
+  const data = await serperCall("images", { q, num, gl, hl });
   return (data.images ?? [])
     .filter((im) => im.imageUrl && (!im.imageWidth || im.imageWidth >= minWidth))
     .map((im) => ({

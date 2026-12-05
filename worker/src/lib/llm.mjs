@@ -4,6 +4,8 @@ import { env, log, sleep } from "./core.mjs";
 const DEFAULT_FAST = () => env.OPENROUTER_MODEL_FAST || "deepseek/deepseek-v4-flash";
 const DEFAULT_WRITER = () => env.OPENROUTER_MODEL_WRITER || "google/gemini-2.5-flash";
 const GEMINI_MODEL = () => env.GEMINI_MODEL || "gemini-flash-latest";
+// Gemini pelo OpenRouter (vídeo, áudio, YouTube) — uma chave só para tudo
+export const VISION_MODEL = () => env.OPENROUTER_MODEL_VISION || "google/gemini-2.5-flash";
 
 /** Extrai o primeiro objeto JSON de uma resposta (tolera ```json ... ``` e texto em volta). */
 export function parseJson(text) {
@@ -34,7 +36,7 @@ async function withRetry(fn, label, tries = 3) {
 }
 
 /** Chama um modelo via OpenRouter e devolve JSON. */
-export async function askJson({ system, user, model, writer = false, temperature = 0.4 }) {
+export async function askJson({ system, user, model, writer = false, temperature = 0.4, label, tries = 3 }) {
   const m = model || (writer ? DEFAULT_WRITER() : DEFAULT_FAST());
   return withRetry(async () => {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -48,17 +50,30 @@ export async function askJson({ system, user, model, writer = false, temperature
         model: m,
         temperature,
         response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
+        messages: [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: user }],
       }),
+      signal: AbortSignal.timeout(15 * 60_000),
     });
     if (!res.ok) throw new Error(`OpenRouter ${m}: ${res.status} ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
-    return parseJson(data.choices?.[0]?.message?.content);
-  }, `OpenRouter ${m}`);
+    if (data.error) throw new Error(`OpenRouter ${m}: ${JSON.stringify(data.error).slice(0, 300)}`);
+    const out = parseJson(data.choices?.[0]?.message?.content);
+    Object.defineProperty(out, "__usage", { value: data.usage ?? {}, enumerable: false });
+    return out;
+  }, label ?? `OpenRouter ${m}`, tries);
 }
+
+/** Partes multimodais no formato do OpenRouter. */
+export const part = {
+  text: (text) => ({ type: "text", text }),
+  video: (url) => ({ type: "video_url", video_url: { url } }), // YouTube ou data:video/mp4;base64,...
+  audio: (b64, format = "mp3") => ({ type: "input_audio", input_audio: { data: b64, format } }),
+  image: (url) => ({ type: "image_url", image_url: { url } }),
+};
+
+/** Gemini (via OpenRouter) com vídeo/áudio/imagens → JSON. */
+export const visionJson = (content, { model, temperature = 0.3, label = "Gemini", tries = 3 } = {}) =>
+  askJson({ user: content, model: model || VISION_MODEL(), temperature, label, tries });
 
 /** Chamada genérica ao Gemini que devolve JSON. parts = [{text}, {fileData}, ...]. */
 export async function geminiJson(parts, { model, mediaResolution, temperature = 0.3, tries = 3, label = "Gemini" } = {}) {
@@ -133,6 +148,7 @@ export async function geminiDeleteFile(name) {
 
 /** Gemini assiste um vídeo público do YouTube pelo link (sem baixar nada na VM) e devolve JSON. */
 export async function watchYoutube(url, prompt) {
+  if (!env.GEMINI_API_KEY) return visionJson([part.video(url), part.text(prompt)], { label: "Gemini YouTube", tries: 2 });
   return withRetry(async () => {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL()}:generateContent`,
