@@ -6,40 +6,43 @@ const fmtS = (s) => {
 };
 
 /** Visão frame a frame de um trecho: o Gemini recebe todos os frames do trecho + a medição de cada plano. */
-export function visualChunkPrompt(profile, shots, fps) {
-  const list = shots
-    .map(
-      (s) =>
-        `Plano ${s.n}: ${fmtS(s.start_s)} → ${fmtS(s.start_s + s.dur_s)} (${s.frames} frames) · câmera medida: ${s.camera.movimentos.join(
-          "+",
-        )}${s.camera.movimentos[0] !== "parado" ? ` (zoom ${s.camera.zoom_total}, pan x ${s.camera.pan_x}, y ${s.camera.pan_y}, ${s.camera.easing})` : ""} · movimento dos elementos ${s.movimento_elementos}`,
-    )
+export function visualChunkPrompt(profile, chunk, fps) {
+  const list = chunk.shots
+    .map((s) => {
+      const a = Math.max(0, s.start_frame - chunk.start_frame);
+      const b = Math.min(chunk.frames, s.end_frame - chunk.start_frame + 1);
+      return `Plano ${s.n}: segundos ${a}–${b} deste vídeo (${s.frames} frames, ${s.dur_s.toFixed(2)}s reais, começa em ${fmtS(s.start_s)} do original) · câmera medida: ${s.camera.movimentos.join("+")}${
+        s.camera.movimentos[0] !== "parado" ? ` (zoom ${s.camera.zoom_total}, pan x ${s.camera.pan_x}, y ${s.camera.pan_y}, ${s.camera.easing})` : ""
+      } · movimento dos elementos ${s.movimento_elementos}`;
+    })
     .join("\n");
-  return `Você é um diretor de arte e editor de vídeo analisando, FRAME A FRAME (${fps} fps, todos os frames), um vídeo de referência do canal "${profile.name}" (nicho: ${profile.niche || "geral"}).
+  return `Você é um diretor de arte e editor de vídeo analisando FRAME A FRAME um trecho de um vídeo de referência do canal "${profile.name}" (nicho: ${profile.niche || "geral"}).
 O objetivo é documentar a linguagem visual para recriar o ESTILO (não copiar o conteúdo).
 
-Os planos abaixo foram detectados por medição automática de todos os frames (os cortes e números de câmera são exatos; use-os como verdade e descreva o que os números não mostram):
+IMPORTANTE: este trecho foi "esticado": cada segundo deste vídeo é UM frame do original (o original roda a ${Math.round(fps)} fps). Então você está vendo TODOS os frames, um por um. Movimentos que aqui parecem lentos acontecem ${Math.round(fps)}× mais rápido no original — descreva como eles são no original (ex.: 12 frames = ${(12 / fps).toFixed(2)}s).
+
+Os planos abaixo foram detectados por medição automática de todos os frames (cortes e números de câmera são exatos; use-os como verdade e descreva o que os números não mostram):
 ${list}
 
 Para CADA plano, responda em português:
 - enquadramento: plano (detalhe, close, médio, aberto, plano geral, tela cheia de gráfico/texto...)
 - camera: como a câmera se move e como esse movimento é sentido (suave, brusco, parallax, câmera virtual 2.5D...)
-- animacao: como os elementos/personagens se movem — quadros-chave, squash & stretch, frame rate da animação (em 1s, 2s, 3s...), entradas e saídas, timing
+- animacao: como os elementos/personagens se movem — quadros-chave, squash & stretch, se a animação é em 1s/2s/3s (quantos frames repetem), entradas e saídas, timing em frames
 - textura: acabamento visual (flat, papel, grão, 3D, foto real, recorte, pintura, glow, sombra...)
 - profundidade: camadas (fundo, meio, frente), desfoque, parallax, iluminação
 - elementos: lista do que compõe a cena
-- texto_na_tela: textos/legendas/números e como aparecem (fonte, cor, animação de entrada)
-- transicao_entrada: como este plano começa (corte seco, corte no movimento, fade, dissolve, wipe, zoom-through, whip pan, match cut, morph, glitch...)
+- texto_na_tela: textos/legendas/números e como aparecem (fonte, cor, animação de entrada, em quantos frames)
+- transicao_entrada: como este plano começa (corte seco, corte no movimento, fade, dissolve, wipe, zoom-through, whip pan, match cut, morph, glitch...) e quantos frames dura
 - cores: cores dominantes e intenção (contraste, destaque)
 - funcao: para que serve o plano na narrativa (mostrar dado, emoção, contexto, revelação, transição...)
 
 JSON: {"planos": [{"n": 1, "enquadramento": "", "camera": "", "animacao": "", "textura": "", "profundidade": "", "elementos": [], "texto_na_tela": "", "transicao_entrada": "", "cores": "", "funcao": ""}]}
-Inclua TODOS os planos listados (${shots.map((s) => s.n).join(", ")}).`;
+Inclua TODOS os planos listados (${chunk.shots.map((s) => s.n).join(", ")}).`;
 }
 
 /** Roteiro destrinchado e técnicas de retenção (vídeo inteiro, com áudio). */
 export function scriptPrompt(profile) {
-  return `Você é um roteirista especialista em retenção no YouTube. Assista ao vídeo inteiro (imagem e áudio) do canal de referência "${profile.name}" (nicho: ${profile.niche || "geral"}) e destrinche o roteiro para aprender as TÉCNICAS (não para copiar o conteúdo).
+  return `Você é um roteirista especialista em retenção no YouTube. Assista/ouça o vídeo inteiro do canal de referência "${profile.name}" (nicho: ${profile.niche || "geral"}) e destrinche o roteiro para aprender as TÉCNICAS (não para copiar o conteúdo).
 
 Responda em português, só JSON:
 {
