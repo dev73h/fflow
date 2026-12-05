@@ -5,6 +5,7 @@
 import { getOne, patch, insert, sb, log, isCanceled, Canceled, r2Put } from "../lib/core.mjs";
 import { askJson } from "../lib/llm.mjs";
 import { domainOf } from "../lib/search.mjs";
+import { googleImages, serperEnabled } from "../lib/serper.mjs";
 
 const MAX_ASSETS = 25;
 const UA = "fflow/1.0 (coleta de materiais para vídeos; contato: painel fflow)";
@@ -247,23 +248,56 @@ export async function collectJob(job) {
             img.ct,
           );
         } else if (t.tipo === "imagem") {
+          // 1º foto livre (Wikimedia Commons); 2º Google Imagens via Serper (marcada "verificar direitos")
           const q = terms[tasks.indexOf(t)] || t.descricao;
-          const c = await commonsImage(q);
-          if (!c) throw new Error(`nenhuma foto livre para "${q}"`);
-          const img = await download(c.url);
-          await save(
-            {
-              scene: t.scene,
-              kind: "imagem",
-              source_url: c.page,
-              credit: c.credit,
-              license: "livre",
-              description: t.descricao,
-              meta: { image_url: c.url, busca: q },
-            },
-            img.buf,
-            img.ct,
-          );
+          let got = 0;
+          const c = await commonsImage(q).catch(() => null);
+          if (c) {
+            const img = await download(c.url).catch(() => null);
+            if (img) {
+              await save(
+                {
+                  scene: t.scene,
+                  kind: "imagem",
+                  source_url: c.page,
+                  credit: c.credit,
+                  license: "livre",
+                  description: t.descricao,
+                  meta: { image_url: c.url, busca: q, fonte: "wikimedia" },
+                },
+                img.buf,
+                img.ct,
+              );
+              got++;
+            }
+          }
+          if (serperEnabled()) {
+            const gq = t.descricao.slice(0, 120);
+            const results = await googleImages(gq).catch((e) => {
+              log("Google Imagens:", e.message.slice(0, 160));
+              return [];
+            });
+            for (const r of results.slice(0, 4)) {
+              const img = await download(r.url).catch(() => null);
+              if (!img) continue;
+              await save(
+                {
+                  scene: t.scene,
+                  kind: "imagem",
+                  source_url: r.page ?? r.url,
+                  credit: r.domain ?? domainOf(r.page ?? r.url),
+                  license: "editorial",
+                  description: t.descricao,
+                  meta: { image_url: r.url, busca: gq, fonte: "google", verificar_direitos: true, titulo: r.title },
+                },
+                img.buf,
+                img.ct,
+              );
+              got++;
+              break;
+            }
+          }
+          if (!got) throw new Error(`nenhuma imagem encontrada para "${q}"`);
         }
       } catch (e) {
         if (e instanceof Canceled) throw e;
