@@ -17,8 +17,8 @@ const required = [
   "R2_SECRET_ACCESS_KEY",
   "R2_BUCKET",
 ];
-// chaves da etapa 2: sem elas só os jobs de teste funcionam
-const AI_KEYS = ["TAVILY_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"];
+// chaves da etapa 2 (OpenRouter para todas as IAs, Serper para Google): sem elas só os jobs de teste funcionam
+const AI_KEYS = ["OPENROUTER_API_KEY"];
 
 const HANDLERS = { test: testJob, research: researchJob, suggest: suggestJob, collect: collectJob, study: studyJob };
 
@@ -46,6 +46,7 @@ async function processJob(job) {
     if (!handler) throw new Error(`tipo de job desconhecido: ${job.kind}`);
     if (job.kind !== "test") {
       const missing = AI_KEYS.filter((k) => !env[k]);
+      if (job.kind !== "study" && !env.SERPER_API_KEYS && !env.SERPER_API_KEY) missing.push("SERPER_API_KEYS");
       if (missing.length) throw new Error(`chaves ausentes na VM: ${missing.join(", ")}`);
     }
     const result = (await handler(job, { setStatus: (status) => updateJob(job.id, { status }) })) ?? {};
