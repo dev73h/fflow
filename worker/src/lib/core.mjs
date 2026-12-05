@@ -98,3 +98,13 @@ export class Canceled extends Error {
     super("cancelado");
   }
 }
+
+/** Baixa um arquivo do R2 direto para o disco (sem carregar na memória). */
+export async function r2Download(key, path) {
+  const { createWriteStream } = await import("node:fs");
+  const { Readable } = await import("node:stream");
+  const { pipeline } = await import("node:stream/promises");
+  const res = await r2().fetch(`${r2Base()}/${key}`);
+  if (!res.ok) throw new Error(`R2 GET ${key}: ${res.status}`);
+  await pipeline(Readable.fromWeb(res.body), createWriteStream(path));
+}

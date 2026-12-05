@@ -60,6 +60,77 @@ export async function askJson({ system, user, model, writer = false, temperature
   }, `OpenRouter ${m}`);
 }
 
+/** Chamada genérica ao Gemini que devolve JSON. parts = [{text}, {fileData}, ...]. */
+export async function geminiJson(parts, { model, mediaResolution, temperature = 0.3, tries = 3, label = "Gemini" } = {}) {
+  const m = model || GEMINI_MODEL();
+  return withRetry(async () => {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+      method: "POST",
+      headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature,
+          ...(mediaResolution ? { mediaResolution } : {}),
+        },
+      }),
+      signal: AbortSignal.timeout(15 * 60_000),
+    });
+    if (!res.ok) throw new Error(`${label} ${m}: ${res.status} ${(await res.text()).slice(0, 400)}`);
+    const data = await res.json();
+    const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("");
+    if (!text) throw new Error(`${label}: resposta vazia (${data.candidates?.[0]?.finishReason ?? data.promptFeedback?.blockReason ?? "?"})`);
+    return { json: parseJson(text), usage: data.usageMetadata ?? {} };
+  }, label, tries);
+}
+
+/** Sobe um arquivo local para a Files API do Gemini e espera ficar pronto (ACTIVE). */
+export async function geminiUpload(path, mimeType, displayName) {
+  const { stat } = await import("node:fs/promises");
+  const { createReadStream } = await import("node:fs");
+  const { Readable } = await import("node:stream");
+  const size = (await stat(path)).size;
+  const start = await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files", {
+    method: "POST",
+    headers: {
+      "x-goog-api-key": env.GEMINI_API_KEY,
+      "X-Goog-Upload-Protocol": "resumable",
+      "X-Goog-Upload-Command": "start",
+      "X-Goog-Upload-Header-Content-Length": String(size),
+      "X-Goog-Upload-Header-Content-Type": mimeType,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ file: { display_name: displayName } }),
+  });
+  const url = start.headers.get("x-goog-upload-url");
+  if (!start.ok || !url) throw new Error(`Gemini upload start: ${start.status} ${(await start.text()).slice(0, 300)}`);
+  const up = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Length": String(size), "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize" },
+    body: Readable.toWeb(createReadStream(path)),
+    duplex: "half",
+  });
+  if (!up.ok) throw new Error(`Gemini upload: ${up.status} ${(await up.text()).slice(0, 300)}`);
+  let file = (await up.json()).file;
+  for (let i = 0; i < 360 && file.state === "PROCESSING"; i++) {
+    await sleep(5000);
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/${file.name}`, {
+      headers: { "x-goog-api-key": env.GEMINI_API_KEY },
+    });
+    if (r.ok) file = await r.json();
+  }
+  if (file.state !== "ACTIVE") throw new Error(`Gemini não processou o vídeo (estado ${file.state})`);
+  return file; // { name, uri, mimeType, ... }
+}
+
+export async function geminiDeleteFile(name) {
+  await fetch(`https://generativelanguage.googleapis.com/v1beta/${name}`, {
+    method: "DELETE",
+    headers: { "x-goog-api-key": env.GEMINI_API_KEY },
+  }).catch(() => {});
+}
+
 /** Gemini assiste um vídeo público do YouTube pelo link (sem baixar nada na VM) e devolve JSON. */
 export async function watchYoutube(url, prompt) {
   return withRetry(async () => {

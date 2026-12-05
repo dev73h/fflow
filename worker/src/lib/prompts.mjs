@@ -76,11 +76,15 @@ const profileBlock = (p) => {
   return [
     `Canal: ${p.name}`,
     `Nicho: ${p.niche || "(geral)"}`,
+    p.description ? `O que o canal quer: ${p.description}` : "",
     `Tipo de conteúdo: ${t.label}`,
     `Tom de voz: ${p.tone || "envolvente, claro e direto"}`,
     `Idioma do vídeo: português do Brasil`,
     `Regras do tipo:\n- ${t.rules.join("\n- ")}`,
     p.rules ? `Regras extras do canal:\n${p.rules}` : "",
+    p.skill_md
+      ? `SKILL DO CANAL (manual aprendido dos vídeos de inspiração — tem prioridade sobre as regras genéricas do tipo; siga à risca):\n${p.skill_md.slice(0, 12000)}`
+      : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -172,7 +176,9 @@ JSON:
 export function scriptPrompt(profile, topic, dossier, feedback) {
   const t = typeOf(profile);
   const minutes = profile.target_minutes || 10;
-  const words = Math.round(minutes * 150);
+  const wpm = Number(profile.library?.roteiro?.narracao?.palavras_por_minuto) || 150;
+  const words = Math.round(minutes * wpm);
+  const rot = profile.library?.roteiro;
   return {
     system:
       "Você é um roteirista profissional de YouTube que escreve narração para ser OUVIDA (voz em off). Texto natural, ritmo bom, sem enrolação. Segue as regras do canal à risca e só usa fatos do dossiê. Responda só JSON.",
@@ -180,12 +186,13 @@ export function scriptPrompt(profile, topic, dossier, feedback) {
 
 Tema: ${topic}
 Duração-alvo: ${minutes} minutos (~${words} palavras de narração no total, somando todas as cenas).
-Estrutura do tipo: ${t.structure}
+Estrutura: ${rot?.estrutura?.length ? `a do canal (skill) — ${rot.estrutura.map((e) => `${e.parte} ~${e.duracao_pct}%`).join(" → ")}` : t.structure}
+${rot ? `Aplique as técnicas de retenção da skill: fórmula da intro, ganchos na frequência indicada, loops de curiosidade abertos e fechados, potes de ouro até a grande recompensa, chamadas nos momentos indicados.\n` : ""}
 ${feedback ? `Pedido de ajuste do editor (prioridade máxima): ${feedback}\n` : ""}
 DOSSIÊ:
 ${JSON.stringify(dossier)}
 
-Escreva o roteiro dividido em cenas de 15 a 40 segundos. Para cada cena diga quais materiais visuais ela precisa:
+Escreva o roteiro dividido em cenas${rot ? " (o \"visual\" de cada cena deve seguir os tipos de cena, ritmo de cortes, câmera e transições da skill)" : " de 15 a 40 segundos"}. Para cada cena diga quais materiais visuais ela precisa:
 - "manchete": print da manchete de uma matéria (informe a URL da matéria em "url")
 - "imagem": foto/ilustração (descreva o que mostrar em "descricao"; se for de uma matéria específica, informe "url")
 - "grafico": gráfico/número na tela (descreva os dados)
