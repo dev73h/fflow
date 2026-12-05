@@ -6,6 +6,8 @@ import { testJob } from "./jobs/test.mjs";
 import { researchJob } from "./jobs/research.mjs";
 import { suggestJob } from "./jobs/suggest.mjs";
 import { collectJob } from "./jobs/collect.mjs";
+import { studyJob } from "./jobs/study.mjs";
+import { writeFile } from "node:fs/promises";
 
 const required = [
   "SUPABASE_URL",
@@ -18,7 +20,12 @@ const required = [
 // chaves da etapa 2: sem elas só os jobs de teste funcionam
 const AI_KEYS = ["TAVILY_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY"];
 
-const HANDLERS = { test: testJob, research: researchJob, suggest: suggestJob, collect: collectJob };
+const HANDLERS = { test: testJob, research: researchJob, suggest: suggestJob, collect: collectJob, study: studyJob };
+
+// Enquanto há job rodando, o worker "carimba" este arquivo; a trava de tempo máximo da VM respeita isso
+// (um estudo de vídeo longo pode passar de 2 h). Limite absoluto continua valendo.
+const BUSY_FILE = env.BUSY_FILE || "/opt/worker/busy";
+const touchBusy = () => writeFile(BUSY_FILE, now()).catch(() => {});
 
 const IDLE_MS = Number(env.IDLE_MINUTES || 5) * 60_000;
 const POLL_MS = 5_000;
@@ -33,6 +40,8 @@ const claimJob = async () => (await sb("rpc/claim_next_job", { method: "POST", b
 async function processJob(job) {
   log("job", job.id, job.kind);
   const handler = HANDLERS[job.kind];
+  touchBusy();
+  const busy = setInterval(touchBusy, 60_000);
   try {
     if (!handler) throw new Error(`tipo de job desconhecido: ${job.kind}`);
     if (job.kind !== "test") {
@@ -46,6 +55,8 @@ async function processJob(job) {
     if (e instanceof Canceled) return log("cancelado", job.id);
     log("erro", job.id, e.message);
     await updateJob(job.id, { status: "error", error: String(e.message).slice(0, 1000), finished_at: now() }).catch(() => {});
+  } finally {
+    clearInterval(busy);
   }
 }
 
