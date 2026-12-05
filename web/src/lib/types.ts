@@ -27,9 +27,56 @@ export type Profile = {
   blocked_sources: string[];
   use_youtube: boolean;
   writer_model: string;
+  description: string;
+  library: Library | null;
+  skill_md: string;
+  study_status: "sem_estudo" | "estudando" | "pronto" | "erro";
+  study_progress: string | null;
+  study_error: string | null;
   created_at: string;
   updated_at: string;
 };
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export type Library = {
+  resumo?: string;
+  visual?: Record<string, any>;
+  roteiro?: Record<string, any>;
+  estatisticas?: Record<string, any>;
+  gerado_em?: string;
+};
+
+export type Shot = {
+  n: number;
+  start_s: number;
+  dur_s: number;
+  frames: number;
+  camera: { movimentos: string[]; zoom_total: number; pan_x: number; pan_y: number; easing: string; curva: number[] };
+  movimento_elementos: number;
+  paleta?: { hex: string; peso: number }[];
+  thumb_key?: string;
+};
+
+export type InspirationVideo = {
+  id: string;
+  profile_id: string;
+  youtube_url: string;
+  title: string | null;
+  r2_key: string | null;
+  file_name: string | null;
+  file_size: number | null;
+  status: "aguardando_upload" | "enviado" | "analisando" | "pronto" | "erro";
+  progress: string | null;
+  duration_s: number | null;
+  fps: number | null;
+  frames: number | null;
+  metrics: { shots: Shot[]; width?: number; height?: number } | null;
+  visual: { fps_usado?: number; planos: Record<string, any>[] } | null;
+  script: Record<string, any> | null;
+  error: string | null;
+  created_at: string;
+};
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export type ProjectStatus =
   | "pesquisando"
@@ -107,7 +154,7 @@ export type Asset = {
   credit: string | null;
   license: "livre" | "editorial";
   description: string | null;
-  meta: { falhou?: boolean; erro?: string; pendente?: boolean; [k: string]: unknown };
+  meta: { falhou?: boolean; erro?: string; pendente?: boolean; verificar_direitos?: boolean; [k: string]: unknown };
 };
 
 export type Suggestion = {
